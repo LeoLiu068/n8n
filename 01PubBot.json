@@ -1,0 +1,467 @@
+{
+  "name": "01PubBot",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -448,
+        16
+      ],
+      "id": "3f891763-2219-45df-bccf-75714dadf3f7",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "url": "https://36kr.com/feed",
+        "options": {
+          "ignoreSSL": false
+        }
+      },
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        -192,
+        16
+      ],
+      "id": "435aee70-4c6b-458f-bbbc-bff648b513d2",
+      "name": "RSS Read"
+    },
+    {
+      "parameters": {
+        "maxItems": 10
+      },
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        16,
+        16
+      ],
+      "id": "9feac571-957b-4c7a-8311-35ea7038fd24",
+      "name": "Limit"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\n// 去重（以title为准，避免重复）\nconst seen = new Set();\nconst unique = items.filter(item => {\n  const key = item.json.title;\n  if (seen.has(key)) return false;\n  seen.add(key);\n  return true;\n});\n\n// 按日期降序（最新最前）\nunique.sort((a, b) => new Date(b.json.pubDate) - new Date(a.json.pubDate));\n\n// 取前10条（或全部如果更少）\nconst top = unique.slice(0, 10);\n\n// 格式化成易读的热点列表文本\nconst summary = top.map((item, idx) => {\n  // 安全获取 description：如果 undefined 或 null，用空字符串兜底\n  const desc = (item.json.description || item.json.contentSnippet || '').trim();\n  const shortDesc = desc.substring(0, 150) + (desc.length > 150 ? '...' : '');\n  \n  return `${idx+1}. ${item.json.title} (${new Date(item.json.pubDate).toLocaleDateString('zh-CN')}) - ${shortDesc}`;\n}).join('\\n');\n\nreturn [{\n  json: {\n    ai_hot_count: top.length,\n    ai_hot_summary: summary || \"今日36氪暂无明显AI/具身/大模型相关热点\",\n    raw_list: top.map(i => ({\n      title: i.json.title,\n      link: i.json.link,\n      date: i.json.pubDate,\n      summary: (i.json.description || i.json.contentSnippet || '').trim()\n    }))\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        16
+      ],
+      "id": "4a41a484-d6cf-44dc-91a6-cf3c48dba6d4",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "1f47ef93-620e-42ec-9632-dfe51759666f",
+              "leftValue": "={{ $json.ai_hot_count }}",
+              "rightValue": 1,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        432,
+        16
+      ],
+      "id": "88e47317-cf24-44e8-b1c1-145aeeb9e226",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1008,
+        -144
+      ],
+      "id": "5c89151c-fa27-44f6-972a-7971ea120573",
+      "name": "Loop Over Items"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "6a8577e1-a3f3-427c-9533-e36a6ef68faa",
+              "name": "single_prompt",
+              "value": "=你是专注AI/具身智能/大模型领域的专业公众号编辑，风格前沿、专业但不枯燥，带点洞察和情绪共鸣。\n\n基于36氪这篇报道（日期：{{ $json.date ? new Date($json.date).toLocaleDateString('zh-CN') : '未知' }}），生成一篇独立微信文章，聚焦此热点。\n\n热点详情：\n标题：{{ $json.title }}\n摘要：{{ $json.summary.substring(0, 300) + '...' }}\n链接：{{ $json.link }}\n\n要求：\n- 标题：8-15字，带疑问/爆点/关键词，吸引眼球\n- 开头：100-150字引言，抓住AI圈情绪或趋势\n- 正文：深度解读此热点（背景、技术点、影响、展望），800-1200字，Markdown格式\n- 结尾：一句话总结 + 互动（欢迎讨论/关注）\n- 插入2-3个配图标记，如 [配图1: 热点相关场景，科幻风格]\n- 语气：前沿、理性、带期待感\n\n输出严格格式：\n标题：xxx\n正文：\n（完整Markdown）\n配图提示：\n1. xxx（详细描述）\n2. xxx\n...",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1424,
+        -224
+      ],
+      "id": "319e5c6c-3ab8-4946-bebf-fad9371fd872",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.single_prompt }}输出严格格式（不要多余废话）：\n标题：xxx\n正文：\n（完整Markdown）\n配图提示：\n1. xxx（详细文生图描述，适合AI生成）\n2. xxx\n...\n\n请以 JSON 格式输出整个响应，结构如下：\n{\n  \"title\": \"标题\",\n  \"body\": \"完整正文（Markdown）\",\n  \"images\": [\"配图提示1\", \"配图提示2\", ...]\n}",
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        1232,
+        32
+      ],
+      "id": "a604964a-33d1-4cd5-87ab-7947bbacd787",
+      "name": "Basic LLM Chain"
+    },
+    {
+      "parameters": {
+        "options": {
+          "maxTokens": 5000,
+          "responseFormat": "json_object",
+          "temperature": 0.8,
+          "timeout": 360000
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatDeepSeek",
+      "typeVersion": 1,
+      "position": [
+        1248,
+        272
+      ],
+      "id": "eee1c39f-35f2-44eb-a4bc-6a27c8542d1b",
+      "name": "DeepSeek Chat Model",
+      "credentials": {
+        "deepSeekApi": {
+          "id": "iQ4KlfBJEpXFlzLH",
+          "name": "DeepSeek account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// 假设上游输出是 items[0].json = { choices: [{ message: { content: \"JSON字符串\" } }] }\n// 或直接是 JSON 对象\nlet raw = $input.first().json;\n\n// 如果是字符串形式，先尝试解析\nif (typeof raw === 'string' || (raw.choices && typeof raw.choices[0]?.message?.content === 'string')) {\n  try {\n    const content = raw.choices ? raw.choices[0].message.content : raw;\n    raw = JSON.parse(content);\n  } catch (e) {\n    // 解析失败 fallback\n    raw = { title: '解析失败', body: '内容为空', images: [] };\n  }\n}\n\n// 确保是对象格式，并清理\nreturn [{\n  json: {\n    title: (raw.title || '无标题').trim(),\n    body: (raw.body || raw.content || '').trim(),\n    images: Array.isArray(raw.images) ? raw.images : []\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1584,
+        32
+      ],
+      "id": "57149327-dc17-47dc-b47c-70bf231622ef",
+      "name": "Parse DeepSeek Article"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "8860101d-680b-497f-aced-9022146ad705",
+              "name": "gist_description",
+              "value": "=AI公众号文章 - {{ $json.title }} - {{ $now.toFormat('yyyy-MM-dd HH:mm') }}",
+              "type": "string"
+            },
+            {
+              "id": "d02bd57b-bf37-4fc3-afac-e7e659164ed4",
+              "name": "gist_filename",
+              "value": "={{ $now.format('yyyyMMdd_HHmmss') }}_{{ ($runIndex + 1).toString().padStart(3, '0') }}_{{ $json.title.replace(/[^a-zA-Z0-9\\u4e00-\\u9fa5]/g, '_').slice(0, 30) }}.md",
+              "type": "string"
+            },
+            {
+              "id": "1fb905bf-1bb6-4ab3-9878-7c1d202d2a5f",
+              "name": "gist_content",
+              "value": "={{ \"# \" + $json.title + \"\\n\\n\" + $json.body + \"\\n\\n---\\n配图提示：\\n\" + $json.images.join(\"\\n\") }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1792,
+        32
+      ],
+      "id": "5cf76118-f5c6-4a1c-8832-895b94658adb",
+      "name": "Prepare Gist Data"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.github.com/gists",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.safe_gist_body }}",
+        "options": {
+          "allowUnauthorizedCerts": false,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        2208,
+        32
+      ],
+      "id": "dc9ec59c-0685-4fba-8682-ec0ff41e8568",
+      "name": "Upload Article to Secret Gist",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "pBcvW1LqLovg8hw4",
+          "name": "GitHub Gist Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// 安全构建 payload 对象\nconst files = {};\nfiles[$json.gist_filename] = {\n  content: $json.gist_content  // 这里是原生字符串，JS 会正确处理\n};\n\nconst payload = {\n  description: $json.gist_description || 'AI 文章备份',\n  public: false,\n  files: files\n};\n\n// 转成完美转义的 JSON 字符串\nconst safeJsonString = JSON.stringify(payload);\n\nreturn [{\n  json: {\n    safe_gist_body: safeJsonString  // 输出给下一个节点用\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2000,
+        32
+      ],
+      "id": "f8331859-8079-451d-a720-a6febeae08ad",
+      "name": "Build Safe Gist JSON"
+    },
+    {
+      "parameters": {
+        "jsCode": "// 假设 raw_list 在第一个 item 里（常见情况）\nconst rawList = $input.first().json.raw_list || [];\n\n// 为每个热点创建一个独立的 item\nreturn rawList.map(hotspot => ({\n  json: {\n    ...hotspot,                // title, desc, link 等\n    // 如果有其他字段要带上，可以在这里加\n    // source: $input.first().json.other_field,\n  }\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        -80
+      ],
+      "id": "990c2d1d-9456-4085-85e1-2df3993ab465",
+      "name": "Split raw_list"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "RSS Read",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RSS Read": {
+      "main": [
+        [
+          {
+            "node": "Limit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limit": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Split raw_list",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DeepSeek Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain": {
+      "main": [
+        [
+          {
+            "node": "Parse DeepSeek Article",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse DeepSeek Article": {
+      "main": [
+        [
+          {
+            "node": "Prepare Gist Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Gist Data": {
+      "main": [
+        [
+          {
+            "node": "Build Safe Gist JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Safe Gist JSON": {
+      "main": [
+        [
+          {
+            "node": "Upload Article to Secret Gist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload Article to Secret Gist": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split raw_list": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "8270b78f-2594-43f0-92a6-ac76041ee594",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "822ecbce8e624af033bd1e552ecb406b4b5adf0912693aae2d92c5859e950626"
+  },
+  "id": "EjXVKY-h0DbzSYShhKMg-",
+  "tags": []
+}
